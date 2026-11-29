@@ -215,3 +215,29 @@ def test_family_tags_scope_scenarios_to_their_image_family(
         env.before_scenario(context, scenario)
     reasons = [str(call.args[0]) for call in scenario.skip.call_args_list if call.args]
     assert any(f"@{tag} scenario" in r for r in reasons) == expected_skip, reasons
+
+
+def test_before_all_does_not_detect_image_family_without_qecore(monkeypatch):
+    """A qecore-less lane must return before family detection runs.
+
+    With no flags set, before_scenario falls back to its getattr defaults and
+    keeps @dakota_only / @dakota_family scenarios skipped instead of running
+    them without a sandbox. Detecting early would re-enable all of them.
+    """
+    _setup_stubs()
+    env = importlib.import_module("tests.smoke.features.environment")
+    detect = MagicMock()
+    monkeypatch.setattr(env, "_detect_image_family", detect)
+    monkeypatch.setattr(env, "_QECORE_AVAILABLE", False)
+    context = types.SimpleNamespace()
+
+    with patch("time.sleep"), \
+         patch("subprocess.run") as mock_run, \
+         patch("tests.shared.ssh_config.populate_ssh_context"), \
+         patch("builtins.open", MagicMock()):
+        mock_run.return_value = MagicMock(returncode=0, stdout="(true, 'true')")
+        env.before_all(context)
+
+    detect.assert_not_called()
+    assert not hasattr(context, "is_dakota_image")
+    assert not hasattr(context, "is_dakota_family_image")
